@@ -1,10 +1,10 @@
-<img width="2560" height="1392" alt="image" src="https://github.com/user-attachments/assets/e7e87085-f977-4466-85c5-b421848a2e1a" /># Prism PDF <img width="1254" height="1254" alt="ChatGPT Image Dec 14, 2026, 07_46_45 AM" src="https://github.com/user-attachments/assets/05b60887-ee01-40dc-a427-d007898e36b0" />
+# Prism PDF
 
 > A feature-rich PDF viewer and annotation workspace with a custom frosted-glass interface.
 
 Prism PDF brings reading, marking up, organizing, and exporting PDFs into one focused workspace. It combines precise text annotations, freehand vector ink, page-management tools, and a highly configurable interface—without the clutter of a traditional document suite.
 
-![Prism PDF interface](https://github.com/user-attachments/assets/5d77434f-8c8d-4eb5-9259-e5a5f5d2decd)
+![Prism PDF interface](docs/assets/prism-pdf-screenshot.png)
 
 ## Highlights
 
@@ -73,3 +73,4 @@ The interface uses translucent, rounded panels, a dark canvas, and a soft violet
 - **Version shown in the app:** 1.2.0
 - **Creator credit in the app:** InfinityX
 - **Repository URL embedded in the app:** `https://github.com/InfinityX5964/Prism-PDF`
+
