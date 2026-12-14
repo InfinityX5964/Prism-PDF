@@ -17,7 +17,9 @@
     .preview{position:relative;padding:10px;border-radius:22px;background:linear-gradient(135deg,rgba(255,255,255,.18),rgba(255,255,255,.035));border:1px solid rgba(255,255,255,.15);box-shadow:0 35px 100px rgba(0,0,0,.48)}.preview img{display:block;width:100%;height:auto;border-radius:14px}.preview:after{content:"";position:absolute;inset:10px;border-radius:14px;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
     section{padding:76px 0}.section-head{text-align:center;max-width:650px;margin:0 auto 34px}.kicker{color:var(--accent2);font-size:12px;letter-spacing:.15em;text-transform:uppercase;font-weight:700}.section-head h2{font-size:clamp(30px,4vw,44px);line-height:1.12;letter-spacing:-.045em;margin:10px 0}.section-head p{color:var(--muted);margin:0}
     .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.feature{padding:23px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(145deg,rgba(255,255,255,.065),rgba(255,255,255,.025));backdrop-filter:blur(18px)}.feature .icon{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:rgba(167,139,250,.15);color:#d7c8ff;font-size:19px}.feature h3{margin:16px 0 6px;font-size:17px}.feature p{margin:0;color:var(--muted);font-size:14px}
-    .callout{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:34px;border-radius:22px;border:1px solid rgba(196,181,253,.2);background:linear-gradient(110deg,rgba(139,92,246,.17),rgba(255,255,255,.035));}.callout h2{margin:0;font-size:clamp(25px,4vw,36px);letter-spacing:-.04em}.callout p{margin:7px 0 0;color:var(--muted)}footer{padding:28px 0 38px;border-top:1px solid rgba(255,255,255,.08);color:#918ba4;font-size:13px}.foot{display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}
+    .callout{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:34px;border-radius:22px;border:1px solid rgba(196,181,253,.2);background:linear-gradient(110deg,rgba(139,92,246,.17),rgba(255,255,255,.035));}.callout h2{margin:0;font-size:clamp(25px,4vw,36px);letter-spacing:-.04em}.callout p{margin:7px 0 0;color:var(--muted)}
+    .preview-note{max-width:720px;margin:17px auto 0;padding:12px 16px;border:1px solid rgba(251,191,36,.22);border-radius:13px;background:rgba(251,191,36,.055);color:#d7cda9;text-align:left;font-size:13px;line-height:1.55}.preview-note strong{color:#f5dfa0}.preview-note .note-title{display:flex;align-items:center;gap:8px;margin-bottom:3px;color:#f5dfa0;font-weight:700}.callout-actions{display:flex;gap:10px;flex-wrap:wrap}
+    footer{padding:28px 0 38px;border-top:1px solid rgba(255,255,255,.08);color:#918ba4;font-size:13px}.foot{display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}
     @media(max-width:760px){.navlinks a:not(.btn){display:none}.hero{padding:60px 0 48px}.lead{font-size:16px}.grid{grid-template-columns:1fr 1fr}.callout{align-items:flex-start;flex-direction:column}}
     @media(max-width:520px){.wrap{width:min(100% - 28px,1120px)}.grid{grid-template-columns:1fr}.nav{height:66px}.brand{font-size:15px}.hero{padding-top:48px}.preview{padding:5px;border-radius:15px}.preview img{border-radius:10px}}
   </style>
@@ -27,7 +29,7 @@
     <a class="brand" href="#"><img src="assets/favicon.ico" alt=""><span>Prism PDF</span></a>
     <nav class="navlinks" aria-label="Main navigation">
       <a href="#features">Features</a><a href="#workflow">Workflow</a><a href="https://github.com/InfinityX5964/Prism-PDF">GitHub</a>
-      <a class="btn" href="app/">Launch app <span aria-hidden="true">↗</span></a>
+      <a class="btn" href="https://github.com/InfinityX5964/Prism-PDF/releases">Download <span aria-hidden="true">↓</span></a>
     </nav>
   </header>
   <main>
@@ -36,8 +38,12 @@
       <h1>Read. Mark.<br><span class="gradient">Make it yours.</span></h1>
       <p class="lead">An all-in-one PDF viewer and editor built for focused reading, expressive annotation, and effortless page organization—wrapped in a beautifully customizable frosted-glass interface.</p>
       <div class="actions">
-        <a class="btn" href="app/">Open Prism PDF <span aria-hidden="true">→</span></a>
-        <a class="btn secondary" href="https://github.com/InfinityX5964/Prism-PDF">View source on GitHub</a>
+        <a class="btn" href="https://github.com/InfinityX5964/Prism-PDF/releases">Download latest release <span aria-hidden="true">↓</span></a>
+        <a class="btn secondary" href="app/">Try Prism-UI in browser <span aria-hidden="true">↗</span></a>
+      </div>
+      <div class="preview-note" role="note" aria-label="Browser preview limitation">
+        <div class="note-title"><span aria-hidden="true">ⓘ</span> Browser preview — UI only</div>
+        This preview is provided so you can explore Prism's interface and get a feel for its layout and tools. Loading and working with PDF files is not supported in the browser preview. For full PDF viewing, annotation, and editing, download the desktop release.
       </div>
       <div class="preview"><img src="assets/prism-pdf-screenshot.png" alt="Prism PDF interface showing its glass toolbar, PDF workspace, and annotation tools"></div>
     </section>
@@ -56,8 +62,8 @@
 
     <section class="wrap" id="workflow">
       <div class="callout">
-        <div><div class="kicker">A calmer way to work with PDFs</div><h2>Your documents. Your workflow.</h2><p>Open a file and make the workspace fit the way you read and think.</p></div>
-        <a class="btn" href="app/">Launch Prism PDF <span aria-hidden="true">→</span></a>
+        <div><div class="kicker">Ready to make it yours?</div><h2>Get the full Prism PDF experience.</h2><p>Download the latest desktop release for complete PDF viewing, annotation, and editing.</p></div>
+        <div class="callout-actions"><a class="btn" href="https://github.com/InfinityX5964/Prism-PDF/releases">Download Prism PDF <span aria-hidden="true">↓</span></a><a class="btn secondary" href="app/">Try the UI preview</a></div>
       </div>
     </section>
   </main>
