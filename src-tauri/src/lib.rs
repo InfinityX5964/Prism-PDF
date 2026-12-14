@@ -25,6 +25,15 @@ fn read_pdf_file(path: String) -> Result<Vec<u8>, String> {
     fs::read(&path).map_err(|e| format!("Failed to read {}: {}", path, e))
 }
 
+/// Read PDF bytes through Tauri's raw response body instead of JSON-serializing
+/// every byte as a JavaScript number. This is used for on-demand editing of PDFs
+/// up to the app's 128 MB page-modification limit.
+#[tauri::command]
+fn read_pdf_raw(path: String) -> Result<tauri::ipc::Response, String> {
+    let bytes = fs::read(&path).map_err(|e| format!("Failed to read {}: {}", path, e))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 /// Return file size without transferring the PDF contents through WebView IPC.
 #[tauri::command]
 fn pdf_file_size(path: String) -> Result<u64, String> {
@@ -163,6 +172,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             read_pdf_file,
+            read_pdf_raw,
             pdf_file_size,
             copy_pdf_file,
             save_pdf_file,

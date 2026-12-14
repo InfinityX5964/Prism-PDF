@@ -509,7 +509,7 @@ window.softFail=e=>{try{console.debug('[prism]',e)}catch(_){}};
   invoke('win_is_maximized').then(v => { maximizedCache = !!v; }).catch(() => {});
 
   window.prismApp = {
-    read: async (p) => new Uint8Array(await invoke('read_pdf_file', { path: p })),
+    read: async (p) => { const b=await invoke('read_pdf_raw', { path: p }); return b instanceof Uint8Array ? b : new Uint8Array(b); },
     sizeOf: async (p) => invoke('pdf_file_size', { path: p }),
     copyFile: async (source, destination) => invoke('copy_pdf_file', { source, destination }),
     urlOf: (p) => tauri.core.convertFileSrc(p),
@@ -605,7 +605,8 @@ let libsReady = ensurePdfLibs();
 const $=s=>document.querySelector(s),R=document.documentElement;
 const PAL=["#ffd6e0","#ffc8dd","#ffb3c6","#ffcfd2","#fbc4ab","#ffd8be","#ffe5b4","#fff1a8","#fdffb6","#e9f5a8","#d4f4a6","#caffbf","#b9fbc0","#a8f0d1","#9bf6ff","#bde0fe","#a0c4ff","#b5c7ff","#cdb4ff","#d8b4fe","#e7c6ff","#f3c4fb","#ffc6ff","#e2d5c3"];
 const PEN_COLORS=["#2563eb","#dc2626","#16a34a","#111827"];
-let raw,fname='doc.pdf',currentFilePath=null,ocg,pdf,scale=1.0,color=PAL[0],penColor=PEN_COLORS[0],penThickness=6,tool="hl",hl={},hist=[],key="",gen=0,uid=0,viewMode='width',coverMode=true,panState=null,pageScroll=false,topBarMode='fixed',hideBarTimer=null,activeStepIdx=0,shapeFilled=true,shapeType='line';
+const PDF_MODIFY_LIMIT=128*1024*1024;
+let raw,fname='doc.pdf',currentFilePath=null,currentFileSize=0,ocg,pdf,scale=1.0,color=PAL[0],penColor=PEN_COLORS[0],penThickness=6,tool="hl",hl={},hist=[],key="",gen=0,uid=0,viewMode='width',coverMode=true,panState=null,pageScroll=false,topBarMode='fixed',hideBarTimer=null,activeStepIdx=0,shapeFilled=true,shapeType='line';
 const sc=$("#scroll"),pages=$("#pages"),topBar=$("#top"),dockBar=$("#dock"),topHoverZone=$("#topHoverZone"),bottomHoverZone=$("#bottomHoverZone");
 function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){softFail(e)}return null}
 function save(){store(key,JSON.stringify(hl))}
@@ -1160,6 +1161,7 @@ async function openFile(f){
     const pathBacked=!!f._url;
     const origBuf=pathBacked?null:(sourceBytes ? (sourceBytes.byteOffset===0 && sourceBytes.byteLength===sourceBytes.buffer.byteLength ? sourceBytes.buffer : sourceBytes.buffer.slice(sourceBytes.byteOffset,sourceBytes.byteOffset+sourceBytes.byteLength)) : await f.arrayBuffer());
     const fileSize=pathBacked?(+f._size||0):origBuf.byteLength;
+    currentFileSize=fileSize;
     let imp=null,viewBuf=origBuf;
     // PDF-Lib loads and rewrites the entire document just to inspect PrismData.
     // On large files this can multiply memory use and crash the WebView.
@@ -1344,6 +1346,9 @@ function zoomTo(next,ax=null,ay=null){
   const sr=sc.getBoundingClientRect(),fx=ax!=null?ax-sr.left:sc.clientWidth/2,fy=ay!=null?ay-sr.top:sc.clientHeight/2;
   if(!zA)zA={base:scale,docX:sc.scrollLeft+fx,docY:sc.scrollTop+fy,fx,fy};
   scale=next;syncZoomUI();
+  // Stop any in-flight render at the previous zoom immediately. Waiting for the
+  // debounce can let an old-scale canvas finish and briefly be mistaken for current.
+  pages.querySelectorAll('.page').forEach(d=>{const task=activeRenderTasks.get(d);if(task){try{task.cancel()}catch(_){}}});
   // Do not CSS-scale the old raster canvases: that preview is inherently blurry and
   // can look permanent when a render is delayed or an observer misses a page.
   clearTimeout(zT);zT=setTimeout(commitZoom,110);
@@ -1384,21 +1389,26 @@ function setSpread(on){viewMode=on?'spread':'width';$('#spread').classList.toggl
 async function draw(d,g){
   if(d.dataset.busy||d.dataset.done)return;
   d.dataset.busy='1';
-  try{await _draw(d,g);if(g===gen&&d.isConnected)d.dataset.done='1'}
+  try{const completed=await _draw(d,g);if(completed&&g===gen&&d.isConnected)d.dataset.done='1'}
   catch(err){if(err?.name!=='RenderingCancelledException'&&err?.name!=='AbortException')console.warn('Page render failed:',err);if(d.isConnected){d.querySelectorAll('canvas,.hl,.textLayer').forEach(x=>x.remove());delete d.dataset.done}}
   finally{delete d.dataset.busy;activeRenderTasks.delete(d)}
 }
 async function _draw(d,g){
   const n=+d.dataset.n,renderScale=scale,p=await pdf.getPage(n);
+  if(g!==gen||!d.isConnected||renderScale!==scale)return false;
   const v=p.getViewport({scale:renderScale,rotation:vr(p,n)});
-  if(g!==gen||!d.isConnected)return;
   d.style.width=v.width+'px';d.style.height=v.height+'px';
-  // Allocate enough backing pixels at fractional zoom/DPI values. Use the exact
-  // backing-to-CSS ratio in PDF.js rather than assuming rounded DPR dimensions.
+  // Align the canvas's CSS dimensions to whole physical-device pixels.
+  // At fractional zoom values (notably 185%), displaying a canvas at a
+  // fractional device-pixel size can make the WebView resample the bitmap.
+  // Match CSS size to the backing store so the compositor does not rescale it.
   const dpr=Math.max(1,window.devicePixelRatio||1);
   const cv=document.createElement('canvas');
-  cv.width=Math.max(1,Math.ceil(v.width*dpr));cv.height=Math.max(1,Math.ceil(v.height*dpr));
-  cv.style.width=v.width+'px';cv.style.height=v.height+'px';
+  cv.width=Math.max(1,Math.round(v.width*dpr));
+  cv.height=Math.max(1,Math.round(v.height*dpr));
+  const cssW=cv.width/dpr,cssH=cv.height/dpr;
+  d.style.width=cssW+'px';d.style.height=cssH+'px';
+  cv.style.width=cssW+'px';cv.style.height=cssH+'px';
   const sx=cv.width/v.width,sy=cv.height/v.height;
   const h=document.createElement('div');h.className='hl';
   const tl=document.createElement('div');tl.className='textLayer';tl.style.setProperty('--scale-factor',renderScale);
@@ -1406,14 +1416,15 @@ async function _draw(d,g){
   const task=p.render({canvasContext:cv.getContext('2d',{alpha:false}),viewport:v,transform:[sx,0,0,sy,0,0],annotationMode:$('#noan').checked?0:1,...(ocg?{optionalContentConfigPromise:Promise.resolve(ocg)}:{})});
   activeRenderTasks.set(d,task);
   await task.promise;
-  if(g!==gen||!d.isConnected||renderScale!==scale)return;
+  if(g!==gen||!d.isConnected||renderScale!==scale)return false;
   const t=await p.getTextContent();
-  if(g!==gen||!d.isConnected||renderScale!==scale)return;
+  if(g!==gen||!d.isConnected||renderScale!==scale)return false;
   await pdfjsLib.renderTextLayer({textContentSource:t,container:tl,viewport:v,textDivs:[]});
-  if(g!==gen||!d.isConnected||renderScale!==scale)return;
+  if(g!==gen||!d.isConnected||renderScale!==scale)return false;
   noteItems.filter(a=>a.page===n).forEach(a=>renderNote(d,a));
   textItems.filter(a=>a.page===n).forEach(a=>renderTextItem(d,a,v));
   if(searchMatches.length)renderSearchHitsOnPage(d,n);
+  return true;
 }
 
 // Text annotations: drag & resize in pan tool, edit text in select / insert-text tool
@@ -2356,16 +2367,36 @@ async function renderAnn(){const L=$('#annList');if(!pdf||!L.classList.contains(
 function tab(w){['tabThumbs','tabOutline','tabAnn'].forEach(id=>$('#'+id).classList.toggle('on',id==w));$('#thumbList').style.display=w=='tabThumbs'?'flex':'none';$('#outlineList').classList.toggle('show',w=='tabOutline');$('#annList').classList.toggle('show',w=='tabAnn');$('#toggleDrawer').classList.toggle('on',w!=='tabOutline');$('#bookmarksBtn').classList.toggle('on',w==='tabOutline');if(w=='tabAnn')renderAnn()}
 ['tabThumbs','tabOutline','tabAnn'].forEach(id=>$('#'+id).onclick=()=>tab(id));
 // ---- page tools
-async function loadBytes(b){raw=b.slice(0);if(pdf&&typeof pdf.destroy==='function'){try{await pdf.destroy()}catch(e){softFail(e)}}pdf=await pdfjsLib.getDocument({data:new Uint8Array(b)}).promise;try{ocg=await pdf.getOptionalContentConfig()}catch(e){ocg=null}layers();await buildDrawerContent();await build();$('#total').textContent='/ '+pdf.numPages}
-async function applyOrder(ord){if((raw&&raw.byteLength>64*1024*1024)||(!raw&&currentFilePath&&pdf)){toast('Page reordering/deletion is disabled for PDFs over 64 MB to prevent memory exhaustion.');return}const P=PDFLib,src=await P.PDFDocument.load(raw,{ignoreEncryption:true}),out=await P.PDFDocument.create(),cp=await out.copyPages(src,ord.map(n=>n-1));cp.forEach(p=>out.addPage(p));
- const nh={},nr={},mp={};ord.forEach((o,k)=>{mp[o]=k+1;if(hl[o])nh[k+1]=hl[o];if(rot[o])nr[k+1]=rot[o]});
- [noteItems,textItems].forEach(a=>{const keep=a.filter(x=>mp[x.page]);keep.forEach(x=>x.page=mp[x.page]);a.splice(0,a.length,...keep)});
- hl=nh;Object.keys(rot).forEach(k=>delete rot[k]);Object.assign(rot,nr);await loadBytes(await out.save());save();store(key+':rot',JSON.stringify(rot));resetHist()}
+async function getBytesForPageModification(){
+ const size=raw?.byteLength||currentFileSize||0;
+ if(size>PDF_MODIFY_LIMIT)throw new Error('Page modification is limited to 128 MB to reduce memory-exhaustion risk.');
+ if(raw)return raw;
+ if(currentFilePath&&window.prismApp?.read){
+   toast('Preparing PDF for page modification…');
+   raw=await prismApp.read(currentFilePath);
+   currentFileSize=raw.byteLength;
+   return raw;
+ }
+ throw new Error('The original PDF bytes are unavailable. Reopen the PDF from the app and try again.');
+}
+async function loadBytes(b){raw=b.slice(0);currentFileSize=raw.byteLength;if(pdf&&typeof pdf.destroy==='function'){try{await pdf.destroy()}catch(e){softFail(e)}}pdf=await pdfjsLib.getDocument({data:new Uint8Array(b)}).promise;try{ocg=await pdf.getOptionalContentConfig()}catch(e){ocg=null}layers();await buildDrawerContent();await build();$('#total').textContent='/ '+pdf.numPages}
+async function applyOrder(ord){
+ const size=raw?.byteLength||currentFileSize||0;
+ if(size>PDF_MODIFY_LIMIT){toast('Page reordering/deletion is limited to PDFs up to 128 MB.');return}
+ try{
+  const sourceBytes=await getBytesForPageModification();
+  const P=PDFLib,src=await P.PDFDocument.load(sourceBytes,{ignoreEncryption:true}),out=await P.PDFDocument.create(),cp=await out.copyPages(src,ord.map(n=>n-1));cp.forEach(p=>out.addPage(p));
+  const nh={},nr={},mp={};ord.forEach((o,k)=>{mp[o]=k+1;if(hl[o])nh[k+1]=hl[o];if(rot[o])nr[k+1]=rot[o]});
+  [noteItems,textItems].forEach(a=>{const keep=a.filter(x=>mp[x.page]);keep.forEach(x=>x.page=mp[x.page]);a.splice(0,a.length,...keep)});
+  hl=nh;Object.keys(rot).forEach(k=>delete rot[k]);Object.assign(rot,nr);await loadBytes(await out.save());save();store(key+':rot',JSON.stringify(rot));resetHist();return true;
+ }catch(e){toast('Could not modify pages: '+(e?.message||e));return false}
+}
 async function pageOp(i,a){const N=pdf.numPages,o=[...Array(N).keys()].map(k=>k+1);
  if(a=='del'){if(N<2)return toast('Can’t delete the only page');o.splice(i-1,1)}else if(a=='up'&&i>1)[o[i-2],o[i-1]]=[o[i-1],o[i-2]];else if(a=='dn'&&i<N)[o[i],o[i-1]]=[o[i-1],o[i]];else return;
- await applyOrder(o);goPage(Math.min(a=='up'?i-1:a=='dn'?i+1:i,pdf.numPages))}
-$('#extr').onclick=async()=>{if(!pdf)return;if((raw&&raw.byteLength>64*1024*1024)||(!raw&&currentFilePath&&pdf))return toast('Page extraction is disabled for PDFs over 64 MB to prevent memory exhaustion.');const P=PDFLib,c=+$('#pgin').value||1,src=await P.PDFDocument.load(raw,{ignoreEncryption:true}),out=await P.PDFDocument.create(),[p]=await out.copyPages(src,[c-1]);out.addPage(p);await dl(await out.save(),fname.replace(/\.pdf$/i,'')+'-p'+c+'.pdf',true)};
-$('#mrg').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||!pdf)return;if((raw&&raw.byteLength>64*1024*1024)||(!raw&&currentFilePath&&pdf))return toast('Merging is disabled for PDFs over 64 MB to prevent memory exhaustion.');const P=PDFLib,a=await P.PDFDocument.load(raw,{ignoreEncryption:true}),b=await P.PDFDocument.load(await f.arrayBuffer(),{ignoreEncryption:true}),cp=await a.copyPages(b,b.getPageIndices());cp.forEach(p=>a.addPage(p));await loadBytes(await a.save());toast('Merged '+cp.length+' pages')};
+ const size=raw?.byteLength||currentFileSize||0;if(size>PDF_MODIFY_LIMIT)return toast('Page reordering/deletion is limited to PDFs up to 128 MB.');
+ const changed=await applyOrder(o);if(changed===false)return;goPage(Math.min(a=='up'?i-1:a=='dn'?i+1:i,pdf.numPages))}
+$('#extr').onclick=async()=>{if(!pdf)return;const size=raw?.byteLength||currentFileSize||0;if(size>PDF_MODIFY_LIMIT)return toast('Page extraction is limited to PDFs up to 128 MB.');try{const sourceBytes=await getBytesForPageModification(),P=PDFLib,c=+$('#pgin').value||1,src=await P.PDFDocument.load(sourceBytes,{ignoreEncryption:true}),out=await P.PDFDocument.create(),[p]=await out.copyPages(src,[c-1]);out.addPage(p);await dl(await out.save(),fname.replace(/\.pdf$/i,'')+'-p'+c+'.pdf',true)}catch(e){toast('Could not extract page: '+(e?.message||e))}};
+$('#mrg').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||!pdf)return;const size=raw?.byteLength||currentFileSize||0;if(size>PDF_MODIFY_LIMIT)return toast('Merging is limited to PDFs up to 128 MB.');try{const sourceBytes=await getBytesForPageModification(),P=PDFLib,a=await P.PDFDocument.load(sourceBytes,{ignoreEncryption:true}),b=await P.PDFDocument.load(await f.arrayBuffer(),{ignoreEncryption:true}),cp=await a.copyPages(b,b.getPageIndices());cp.forEach(p=>a.addPage(p));await loadBytes(await a.save());toast('Merged '+cp.length+' pages')}catch(err){toast('Could not merge PDFs: '+(err?.message||err))}};
 // ---- markdown export
 $('#exmd').onclick=async()=>{if(!pdf)return;let o='# '+fname+'\n\n';
  for(let n=1;n<=pdf.numPages;n++){const L=[];for(const it of hl[n]||[]){if(it.cv||it.shp||it.ink)continue;const t=await hlText(n,it);if(t)L.push('- '+(it.u==='strike'?'~~'+t+'~~':it.u?'_underlined_ ':'')+(it.u==='strike'?'':'“'+t+'”'))}
