@@ -74,3 +74,10 @@ The interface uses translucent, rounded panels, a dark canvas, and a soft violet
 - **Creator credit in the app:** InfinityX
 - **Repository URL embedded in the app:** `https://github.com/InfinityX5964/Prism-PDF`
 
+
+## Large PDF handling
+
+- PDFs larger than 64 MB are opened from disk through Tauri's asset protocol so PDF.js can request file ranges instead of transferring the entire file through JavaScript IPC.
+- Large PDFs are saved without rewriting the original document. Prism writes editable annotations and page-rotation metadata to a companion `<filename>.pdf.prism.json` file; keep that sidecar beside the PDF to restore those annotations in Prism. The sidecar annotations are not embedded into the PDF and will not appear in other PDF readers.
+- Page reordering, deletion, merging, and extraction are disabled for PDFs above this threshold because the current PDF-Lib pipeline rewrites the full document in memory.
+- The About dialog includes a GitHub latest-release check and a link to download the latest installer.

@@ -241,9 +241,14 @@ body.thumb-modify .thumb-item .mod{display:flex}.thumb-item .mod button{width:26
 body.thumb-modify .thumb-item{cursor:grab;touch-action:none}body.thumb-modify .thumb-item .rt{display:none}.thumb-item.dragging{opacity:.45}
 .thumb-item.drop-before::before,.thumb-item.drop-after::after{content:'';position:absolute;background:var(--accent);border-radius:3px;z-index:4}
 .thumb-item.drop-before::before{left:0;right:0;top:-5px;height:3px}.thumb-item.drop-after::after{left:0;right:0;bottom:-5px;height:3px}
-body.thumb-compact #thumbList{flex-direction:row;flex-wrap:wrap;gap:8px;align-content:flex-start}body.thumb-compact .thumb-item{width:calc(50% - 4px)}body.thumb-compact .thumb-item span{font-size:10px}body.thumb-compact .thumb-item .rt{display:none}
-body.thumb-compact .thumb-item .mod{flex-direction:row;left:50%;top:auto;bottom:20px;transform:translateX(-50%);padding:3px;gap:2px}body.thumb-compact .thumb-item .mod button{width:22px;height:22px;font-size:12px}
-body.thumb-compact .thumb-item.drop-before::before{left:-5px;right:auto;top:0;bottom:0;width:3px;height:auto}body.thumb-compact .thumb-item.drop-after::after{right:-5px;left:auto;top:0;bottom:0;width:3px;height:auto}
+body.thumb-compact #thumbList{flex-direction:column;flex-wrap:nowrap;gap:5px;align-content:stretch}
+body.thumb-compact .thumb-item{box-sizing:border-box;width:100%;min-height:76px;padding:6px 8px;display:grid;grid-template-columns:48px minmax(0,1fr) 88px;grid-template-rows:1fr;align-items:center;justify-items:center;gap:8px;border-radius:10px}
+body.thumb-compact .thumb-item span{grid-column:1;grid-row:1;font-size:11px;font-weight:650;opacity:.8;white-space:nowrap}
+body.thumb-compact .thumb-item canvas{grid-column:2;grid-row:1;max-width:100%;width:auto;height:auto;max-height:64px;object-fit:contain;justify-self:center}
+body.thumb-compact .thumb-item .rt{display:none}
+body.thumb-compact .thumb-item .mod{display:flex;position:static;grid-column:3;grid-row:1;display:flex;flex-direction:row;align-items:center;justify-content:center;transform:none;padding:3px;gap:2px;background:transparent;border:0;backdrop-filter:none;-webkit-backdrop-filter:none}
+body.thumb-compact .thumb-item .mod button{width:25px;height:28px;font-size:13px}
+body.thumb-compact .thumb-item.drop-before::before{left:0;right:0;top:-3px;bottom:auto;width:auto;height:3px}body.thumb-compact .thumb-item.drop-after::after{left:0;right:0;top:auto;bottom:-3px;width:auto;height:3px}
 </style>
 </head>
 <body>
@@ -452,7 +457,10 @@ body.thumb-compact .thumb-item.drop-before::before{left:-5px;right:auto;top:0;bo
   <div style="font-size:26px;font-weight:700;letter-spacing:.3px">Prism PDF</div>
   <div style="opacity:.7;font-size:12.5px">Version 1.2.0</div>
   <p style="margin:6px 0 2px;line-height:1.5">Created by <b>InfinityX</b><br><span style="opacity:.75">with the help of Claude, Gemini &amp; ChatGPT</span></p>
-  <a class="ghlink" href="https://github.com/InfinityX5964/Prism-PDF" target="_blank" rel="noopener noreferrer">github.com/InfinityX5964/Prism-PDF</a>
+  <a class="ghlink" data-external-url href="https://github.com/InfinityX5964/Prism-PDF" target="_blank" rel="noopener noreferrer">github.com/InfinityX5964/Prism-PDF</a>
+  <button type="button" id="updateCheck">Check for updates</button>
+  <div id="updateStatus" role="status" style="font-size:12px;opacity:.8;min-height:16px">Current version: 1.2.0</div>
+  <a id="downloadRelease" class="ghlink" data-external-url href="https://github.com/InfinityX5964/Prism-PDF/releases" target="_blank" rel="noopener noreferrer" style="display:none">Download latest release</a>
   <button type="button" id="aboutClose">Close</button>
 </div></div>
 <div id="rotPanel" class="glass" aria-label="Copied page PDF rotator">
@@ -502,8 +510,13 @@ window.softFail=e=>{try{console.debug('[prism]',e)}catch(_){}};
 
   window.prismApp = {
     read: async (p) => new Uint8Array(await invoke('read_pdf_file', { path: p })),
+    sizeOf: async (p) => invoke('pdf_file_size', { path: p }),
+    copyFile: async (source, destination) => invoke('copy_pdf_file', { source, destination }),
+    urlOf: (p) => tauri.core.convertFileSrc(p),
     saveTo: async (p, bytes) => {
-      try { await invoke('save_pdf_raw', bytes, { headers: { path: encodeURIComponent(p) } }); return; } catch (e) { /* older backend: fall back */ }
+      try { await invoke('save_pdf_raw', bytes, { headers: { path: encodeURIComponent(p) } }); return; } catch (e) {
+        if (bytes.byteLength > 64*1024*1024) throw new Error('Large-file save could not use the raw-byte channel. Update Prism PDF and try again; the app will not create a huge JSON copy.');
+      }
       await invoke('save_pdf_file', { path: p, bytes: Array.from(bytes) });
     },
     pathOf: () => '',
@@ -1131,6 +1144,7 @@ $('#searchNext').onclick=()=>stepSearchMatch(1);
 // loading (with embedded editable Prism annotation import)
 async function openFile(f){
   if(!f)return;
+  if(!f._url&&!f._bytes&&(f._path||f.path)&&window.prismApp?.sizeOf&&window.prismApp?.urlOf){try{const p=f._path||f.path,size=await prismApp.sizeOf(p);if(size>64*1024*1024)f={name:f.name,_path:p,_url:prismApp.urlOf(p),_size:size}}catch(e){}}
   toast('Opening '+f.name+'…');
   try{
     await libsReady;
@@ -1142,9 +1156,15 @@ async function openFile(f){
   if(!window.pdfjsLib)return toast('PDF engine failed to load — check that vendor/pdf.min.js exists');
   try{
     try{const pp=f._path||(window.prismApp&&prismApp.pathOf&&prismApp.pathOf(f));if(pp)addRecent(pp,f.name)}catch(e){softFail(e)}
-    const origBuf=await f.arrayBuffer();
-    let imp=null,viewBuf=origBuf.slice(0);
-    if(window.PDFLib){
+    const sourceBytes=f._bytes;
+    const pathBacked=!!f._url;
+    const origBuf=pathBacked?null:(sourceBytes ? (sourceBytes.byteOffset===0 && sourceBytes.byteLength===sourceBytes.buffer.byteLength ? sourceBytes.buffer : sourceBytes.buffer.slice(sourceBytes.byteOffset,sourceBytes.byteOffset+sourceBytes.byteLength)) : await f.arrayBuffer());
+    const fileSize=pathBacked?(+f._size||0):origBuf.byteLength;
+    let imp=null,viewBuf=origBuf;
+    // PDF-Lib loads and rewrites the entire document just to inspect PrismData.
+    // On large files this can multiply memory use and crash the WebView.
+    const canScanEmbeddedAnnotations=!pathBacked&&fileSize<=64*1024*1024;
+    if(window.PDFLib && canScanEmbeddedAnnotations){
       try{
         const P=PDFLib,doc=await P.PDFDocument.load(origBuf.slice(0),{ignoreEncryption:true}),found=[];
         doc.getPages().forEach(pg=>{
@@ -1163,16 +1183,17 @@ async function openFile(f){
     if(pdf&&typeof pdf.destroy==='function'){try{await pdf.destroy()}catch(e){softFail(e)}}
     Object.keys(rot).forEach(k=>delete rot[k]);
     Object.keys(tcache).forEach(k=>delete tcache[k]);
-    key="prism:"+f.name+":"+origBuf.byteLength;
+    key="prism:"+f.name+":"+fileSize;
     try{hl=JSON.parse(store(key)||"{}")}catch(e){hl={}}
     hist=[];
     noteItems.length=0;textItems.length=0;
     rotPageNum=null;rotAngle=0;singlePagePdfBytes=null;
     $('#rotPanel').classList.remove('show');
     clearSearchHits();
-    raw=origBuf.slice(0);
-    currentFilePath=f._path||((window.prismApp&&prismApp.pathOf)?prismApp.pathOf(f):null)||null;
-    const task=pdfjsLib.getDocument({data:new Uint8Array(viewBuf)});
+    // Keep one independent copy for saving; PDF.js may transfer/detach its input buffer to the worker.
+    raw=pathBacked?null:new Uint8Array(origBuf.slice(0));
+    currentFilePath=f._path||f.path||((window.prismApp&&prismApp.pathOf)?prismApp.pathOf(f):null)||null;
+    const task=pathBacked?pdfjsLib.getDocument({url:f._url,disableAutoFetch:false,disableStream:false}):pdfjsLib.getDocument({data:new Uint8Array(viewBuf)});
     pdf=await task.promise;
     fname=f.name;
     try{Object.assign(rot,JSON.parse(store(key+':rot')||'{}'))}catch(e){softFail(e)}
@@ -1183,6 +1204,11 @@ async function openFile(f){
       toast('Loaded '+imp.length+' editable annotations');
     }else{
       try{const o=JSON.parse(store(key+':ann')||'null');if(o){if(o.n)noteItems.push(...o.n);if(o.t)textItems.push(...o.t)}}catch(e){softFail(e)}
+    }
+    // Large PDFs use a sidecar because rewriting a hundreds-of-megabytes PDF in
+    // PDF-Lib requires multiple full-document copies. The original PDF stays intact.
+    if(fileSize>64*1024*1024 && currentFilePath && window.prismApp?.read){
+      try{const sb=await prismApp.read(currentFilePath+'.prism.json'),side=JSON.parse(new TextDecoder().decode(sb));if(side&&side.version===1){hl=side.hl||{};noteItems.splice(0,noteItems.length,...(side.notes||[]));textItems.splice(0,textItems.length,...(side.texts||[]));Object.keys(rot).forEach(k=>delete rot[k]);Object.assign(rot,side.rot||{});toast('Loaded editable annotations from Prism sidecar')}}catch(e){/* no sidecar is normal */}
     }
     annotationId=Math.max(0,...noteItems.concat(textItems).map(a=>a.id||0));
     try{ocg=await pdf.getOptionalContentConfig()}catch(e){ocg=null}
@@ -1211,7 +1237,7 @@ $("#file2").onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)openFi
 addEventListener("dragover",e=>e.preventDefault());addEventListener("drop",e=>{e.preventDefault();const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(f)openFile(f)});
 
 // pages & crisp rendering
-const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting&&!e.target.dataset.done){e.target.dataset.done=1;draw(e.target,gen)}}),{root:sc,rootMargin:"700px"});
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting&&!e.target.dataset.done&&!e.target.dataset.busy)draw(e.target,gen)}),{root:sc,rootMargin:"700px"});
 function flushVisiblePages(){
   if(!pdf||pageScroll)return;
   const sr=sc.getBoundingClientRect();
@@ -1219,7 +1245,6 @@ function flushVisiblePages(){
     if(d.dataset.done||d.dataset.busy)return;
     const pr=d.getBoundingClientRect();
     if(pr.bottom>=sr.top-700&&pr.top<=sr.bottom+700){
-      d.dataset.done=1;
       draw(d,gen);
     }
   });
@@ -1240,7 +1265,7 @@ function applyFocusedView(stepIdx){
   const els=[...pages.querySelectorAll('.page')];
   if(!els.length)return;
   if(!pageScroll){
-    els.forEach(el=>{el.style.display='';if(!el.dataset.done){el.dataset.done=1;draw(el,gen)}});
+    els.forEach(el=>{el.style.display='';if(!el.dataset.done&&!el.dataset.busy)draw(el,gen)});
     return;
   }
   const steps=getScrollSteps();
@@ -1249,7 +1274,7 @@ function applyFocusedView(stepIdx){
   els.forEach(el=>{
     const show=focusedSet.has(el);
     el.style.display=show?'':'none';
-    if(show&&!el.dataset.done){el.dataset.done=1;draw(el,gen)}
+    if(show&&!el.dataset.done&&!el.dataset.busy)draw(el,gen)
   });
   const firstFocused=[...focusedSet][0];
   if(firstFocused)$("#pgin").value=firstFocused.dataset.n;
@@ -1267,10 +1292,13 @@ function syncZoomUI(){
   updatePenCursor();
 }
 const rot={},vr=(p,n)=>(p.rotate+(rot[n]||0))%360;
+const activeRenderTasks=new WeakMap();
 const io2=new IntersectionObserver(es=>es.forEach(e=>{const d=e.target;if(e.isIntersecting||!d.dataset.done||d.dataset.busy)return;d.querySelectorAll('canvas,.hl,.ink-layer,.textLayer,.note,.text-annotation,.search-layer').forEach(x=>{if(x.tagName==='CANVAS')x.width=x.height=0;x.remove()});delete d.dataset.done}),{root:sc,rootMargin:'3500px 0px'});
 function cancelZoom(){if(zA){clearTimeout(zT);zA=null;pages.style.transform='';pages.style.transformOrigin='';pages.style.willChange=''}}
 async function build(){
-  cancelZoom();const g=++gen;io.disconnect();io2.disconnect();pages.innerHTML="";
+  cancelZoom();const g=++gen;io.disconnect();io2.disconnect();
+  pages.querySelectorAll('.page').forEach(d=>{const task=activeRenderTasks.get(d);if(task){try{task.cancel()}catch(_){}}});
+  pages.innerHTML="";
   pages.classList.toggle('spread',viewMode==='spread');
   pages.classList.toggle('cover',viewMode==='spread'&&coverMode);
   document.body.classList.toggle('fit-page-mode',viewMode==='page');
@@ -1314,15 +1342,15 @@ function zoomTo(next,ax=null,ay=null){
   next=Math.max(.25,Math.min(getMaxZoomPercent()/100,next));
   if(viewMode!=='spread')viewMode='manual';
   const sr=sc.getBoundingClientRect(),fx=ax!=null?ax-sr.left:sc.clientWidth/2,fy=ay!=null?ay-sr.top:sc.clientHeight/2;
-  if(!zA){zA={base:scale,docX:sc.scrollLeft+fx,docY:sc.scrollTop+fy,fx,fy};pages.style.willChange='transform'}
+  if(!zA)zA={base:scale,docX:sc.scrollLeft+fx,docY:sc.scrollTop+fy,fx,fy};
   scale=next;syncZoomUI();
-  pages.style.transformOrigin=(zA.docX-pages.offsetLeft)+'px '+(zA.docY-pages.offsetTop)+'px';
-  pages.style.transform='scale('+(scale/zA.base)+')';
-  clearTimeout(zT);zT=setTimeout(commitZoom,130);
+  // Do not CSS-scale the old raster canvases: that preview is inherently blurry and
+  // can look permanent when a render is delayed or an observer misses a page.
+  clearTimeout(zT);zT=setTimeout(commitZoom,110);
 }
 function commitZoom(){
   const a=zA;zA=null;if(!a)return;
-  const k=scale/a.base;pages.style.transform='';pages.style.transformOrigin='';pages.style.willChange='';
+  const k=scale/a.base;
   build().then(()=>{sc.scrollLeft=Math.max(0,a.docX*k-a.fx);sc.scrollTop=Math.max(0,a.docY*k-a.fy);flushVisiblePages();upd()});
 }
 function setZoomPercent(pct,ax=null,ay=null){zoomTo((+pct||100)/100,ax,ay)}
@@ -1353,16 +1381,36 @@ function stepFocus(dir){
   applyFocusedView(activeStepIdx+dir);
 }
 function setSpread(on){viewMode=on?'spread':'width';$('#spread').classList.toggle('on',on);$('#coverwrap').style.display=on?'flex':'none';if(!on)coverMode=false;$('#cover').checked=coverMode;syncCoverPill();fitWidth()}
-async function draw(d,g){d.dataset.busy=1;try{return await _draw(d,g)}finally{delete d.dataset.busy}}
+async function draw(d,g){
+  if(d.dataset.busy||d.dataset.done)return;
+  d.dataset.busy='1';
+  try{await _draw(d,g);if(g===gen&&d.isConnected)d.dataset.done='1'}
+  catch(err){if(err?.name!=='RenderingCancelledException'&&err?.name!=='AbortException')console.warn('Page render failed:',err);if(d.isConnected){d.querySelectorAll('canvas,.hl,.textLayer').forEach(x=>x.remove());delete d.dataset.done}}
+  finally{delete d.dataset.busy;activeRenderTasks.delete(d)}
+}
 async function _draw(d,g){
-  const n=+d.dataset.n,p=await pdf.getPage(n),v=p.getViewport({scale,rotation:vr(p,n)});if(g!==gen){delete d.dataset.done;return}
-  d.style.width=v.width+"px";d.style.height=v.height+"px";const r=Math.max(1,devicePixelRatio||1);
-  const cv=document.createElement("canvas");cv.width=Math.round(v.width*r);cv.height=Math.round(v.height*r);
-  const h=document.createElement("div");h.className="hl";
-  const tl=document.createElement("div");tl.className="textLayer";tl.style.setProperty("--scale-factor",scale);
+  const n=+d.dataset.n,renderScale=scale,p=await pdf.getPage(n);
+  const v=p.getViewport({scale:renderScale,rotation:vr(p,n)});
+  if(g!==gen||!d.isConnected)return;
+  d.style.width=v.width+'px';d.style.height=v.height+'px';
+  // Allocate enough backing pixels at fractional zoom/DPI values. Use the exact
+  // backing-to-CSS ratio in PDF.js rather than assuming rounded DPR dimensions.
+  const dpr=Math.max(1,window.devicePixelRatio||1);
+  const cv=document.createElement('canvas');
+  cv.width=Math.max(1,Math.ceil(v.width*dpr));cv.height=Math.max(1,Math.ceil(v.height*dpr));
+  cv.style.width=v.width+'px';cv.style.height=v.height+'px';
+  const sx=cv.width/v.width,sy=cv.height/v.height;
+  const h=document.createElement('div');h.className='hl';
+  const tl=document.createElement('div');tl.className='textLayer';tl.style.setProperty('--scale-factor',renderScale);
   d.prepend(cv);d.append(h,tl);paint(d);
-  await p.render({canvasContext:cv.getContext("2d"),viewport:v,transform:r!==1?[r,0,0,r,0,0]:null,annotationMode:$('#noan').checked?0:1,...(ocg?{optionalContentConfigPromise:Promise.resolve(ocg)}:{})}).promise;
-  const t=await p.getTextContent();if(g!==gen){delete d.dataset.done;return}await pdfjsLib.renderTextLayer({textContentSource:t,container:tl,viewport:v,textDivs:[]});
+  const task=p.render({canvasContext:cv.getContext('2d',{alpha:false}),viewport:v,transform:[sx,0,0,sy,0,0],annotationMode:$('#noan').checked?0:1,...(ocg?{optionalContentConfigPromise:Promise.resolve(ocg)}:{})});
+  activeRenderTasks.set(d,task);
+  await task.promise;
+  if(g!==gen||!d.isConnected||renderScale!==scale)return;
+  const t=await p.getTextContent();
+  if(g!==gen||!d.isConnected||renderScale!==scale)return;
+  await pdfjsLib.renderTextLayer({textContentSource:t,container:tl,viewport:v,textDivs:[]});
+  if(g!==gen||!d.isConnected||renderScale!==scale)return;
   noteItems.filter(a=>a.page===n).forEach(a=>renderNote(d,a));
   textItems.filter(a=>a.page===n).forEach(a=>renderTextItem(d,a,v));
   if(searchMatches.length)renderSearchHitsOnPage(d,n);
@@ -1994,10 +2042,24 @@ async function exportPdfBytes(){
   if(oc&&off.length){const D=oc.lookup(N('D'),P.PDFDict),k=a=>a.toString(),cur=D.lookupMaybe(N('OFF'),P.PDFArray),arr=cur?cur.asArray():[];off.forEach(r=>{if(!arr.some(a=>k(a)==k(r)))arr.push(r)});D.set(N('OFF'),ctx.obj(arr));const on=D.lookupMaybe(N('ON'),P.PDFArray);if(on)D.set(N('ON'),ctx.obj(on.asArray().filter(a=>!off.some(r=>k(r)==k(a)))))}
   return await doc.save();
 }
+async function saveLargePdfWithSidecar(forceAs=false){
+  toast('Saving large PDF and Prism annotations…');
+  let target=currentFilePath;
+  if(forceAs||!target){const T=window.__TAURI__;if(T?.dialog?.save)target=await T.dialog.save({defaultPath:fname,filters:[{name:'PDF Document',extensions:['pdf']}]});if(!target)return false;}
+  if(raw){const ok=await dl(raw,fname,forceAs,!forceAs);if(ok===false)return false;target=currentFilePath||target;}
+  else if(currentFilePath&&target!==currentFilePath&&window.prismApp?.copyFile){await prismApp.copyFile(currentFilePath,target);currentFilePath=target;fname=target.split(/[\\/]/).pop();}
+  else if(!raw&&!currentFilePath)return toast('This large PDF has no accessible source path. Reopen it from the app to save safely.'),false;
+  const side={version:1,hl,notes:noteItems,texts:textItems,rot:{...rot}};
+  const bytes=new TextEncoder().encode(JSON.stringify(side));
+  if(target&&window.prismApp?.saveTo){await prismApp.saveTo(target+'.prism.json',bytes);toast('Saved PDF and editable Prism sidecar. Keep the .prism.json file beside the PDF.');}
+  else{await dl(bytes,fname+'.prism.json',true);toast('Saved PDF. Save the accompanying .prism.json file beside it to keep editable annotations.');}
+  return true;
+}
 async function performSave(forceAs=false){
   if(!pdf)return;
-  toast('Building PDF…');
   try{
+    if((raw&&raw.byteLength>64*1024*1024)||(!raw&&currentFilePath&&pdf)){await saveLargePdfWithSidecar(forceAs);return;}
+    toast('Building PDF…');
     const bytes=await exportPdfBytes();
     const asName=fname.replace(/\.pdf$/i,'')+'-edited.pdf';
     const ok=await dl(bytes,forceAs?asName:fname,forceAs,!forceAs);
@@ -2295,15 +2357,15 @@ function tab(w){['tabThumbs','tabOutline','tabAnn'].forEach(id=>$('#'+id).classL
 ['tabThumbs','tabOutline','tabAnn'].forEach(id=>$('#'+id).onclick=()=>tab(id));
 // ---- page tools
 async function loadBytes(b){raw=b.slice(0);if(pdf&&typeof pdf.destroy==='function'){try{await pdf.destroy()}catch(e){softFail(e)}}pdf=await pdfjsLib.getDocument({data:new Uint8Array(b)}).promise;try{ocg=await pdf.getOptionalContentConfig()}catch(e){ocg=null}layers();await buildDrawerContent();await build();$('#total').textContent='/ '+pdf.numPages}
-async function applyOrder(ord){const P=PDFLib,src=await P.PDFDocument.load(raw,{ignoreEncryption:true}),out=await P.PDFDocument.create(),cp=await out.copyPages(src,ord.map(n=>n-1));cp.forEach(p=>out.addPage(p));
+async function applyOrder(ord){if((raw&&raw.byteLength>64*1024*1024)||(!raw&&currentFilePath&&pdf)){toast('Page reordering/deletion is disabled for PDFs over 64 MB to prevent memory exhaustion.');return}const P=PDFLib,src=await P.PDFDocument.load(raw,{ignoreEncryption:true}),out=await P.PDFDocument.create(),cp=await out.copyPages(src,ord.map(n=>n-1));cp.forEach(p=>out.addPage(p));
  const nh={},nr={},mp={};ord.forEach((o,k)=>{mp[o]=k+1;if(hl[o])nh[k+1]=hl[o];if(rot[o])nr[k+1]=rot[o]});
  [noteItems,textItems].forEach(a=>{const keep=a.filter(x=>mp[x.page]);keep.forEach(x=>x.page=mp[x.page]);a.splice(0,a.length,...keep)});
  hl=nh;Object.keys(rot).forEach(k=>delete rot[k]);Object.assign(rot,nr);await loadBytes(await out.save());save();store(key+':rot',JSON.stringify(rot));resetHist()}
 async function pageOp(i,a){const N=pdf.numPages,o=[...Array(N).keys()].map(k=>k+1);
  if(a=='del'){if(N<2)return toast('Can’t delete the only page');o.splice(i-1,1)}else if(a=='up'&&i>1)[o[i-2],o[i-1]]=[o[i-1],o[i-2]];else if(a=='dn'&&i<N)[o[i],o[i-1]]=[o[i-1],o[i]];else return;
  await applyOrder(o);goPage(Math.min(a=='up'?i-1:a=='dn'?i+1:i,pdf.numPages))}
-$('#extr').onclick=async()=>{if(!pdf)return;const P=PDFLib,c=+$('#pgin').value||1,src=await P.PDFDocument.load(raw,{ignoreEncryption:true}),out=await P.PDFDocument.create(),[p]=await out.copyPages(src,[c-1]);out.addPage(p);await dl(await out.save(),fname.replace(/\.pdf$/i,'')+'-p'+c+'.pdf',true)};
-$('#mrg').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||!pdf)return;const P=PDFLib,a=await P.PDFDocument.load(raw,{ignoreEncryption:true}),b=await P.PDFDocument.load(await f.arrayBuffer(),{ignoreEncryption:true}),cp=await a.copyPages(b,b.getPageIndices());cp.forEach(p=>a.addPage(p));await loadBytes(await a.save());toast('Merged '+cp.length+' pages')};
+$('#extr').onclick=async()=>{if(!pdf)return;if((raw&&raw.byteLength>64*1024*1024)||(!raw&&currentFilePath&&pdf))return toast('Page extraction is disabled for PDFs over 64 MB to prevent memory exhaustion.');const P=PDFLib,c=+$('#pgin').value||1,src=await P.PDFDocument.load(raw,{ignoreEncryption:true}),out=await P.PDFDocument.create(),[p]=await out.copyPages(src,[c-1]);out.addPage(p);await dl(await out.save(),fname.replace(/\.pdf$/i,'')+'-p'+c+'.pdf',true)};
+$('#mrg').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||!pdf)return;if((raw&&raw.byteLength>64*1024*1024)||(!raw&&currentFilePath&&pdf))return toast('Merging is disabled for PDFs over 64 MB to prevent memory exhaustion.');const P=PDFLib,a=await P.PDFDocument.load(raw,{ignoreEncryption:true}),b=await P.PDFDocument.load(await f.arrayBuffer(),{ignoreEncryption:true}),cp=await a.copyPages(b,b.getPageIndices());cp.forEach(p=>a.addPage(p));await loadBytes(await a.save());toast('Merged '+cp.length+' pages')};
 // ---- markdown export
 $('#exmd').onclick=async()=>{if(!pdf)return;let o='# '+fname+'\n\n';
  for(let n=1;n<=pdf.numPages;n++){const L=[];for(const it of hl[n]||[]){if(it.cv||it.shp||it.ink)continue;const t=await hlText(n,it);if(t)L.push('- '+(it.u==='strike'?'~~'+t+'~~':it.u?'_underlined_ ':'')+(it.u==='strike'?'':'“'+t+'”'))}
@@ -2321,11 +2383,11 @@ async function openPath(p){
   lastOpenedPath=p;
   lastOpenAt=now;
   try{
-    const b=await prismApp.read(p),name=p.split(/[\\/]/).pop();
+    const name=p.split(/[\\/]/).pop();
     addRecent(p,name);
-    const nf=new File([b],name,{type:'application/pdf'});
-    nf._path=p;
-    openFile(nf);
+    const size=await prismApp.sizeOf(p);
+    if(size>64*1024*1024){openFile({name,_path:p,_url:prismApp.urlOf(p),_size:size});}
+    else{const b=await prismApp.read(p);openFile({name,_path:p,_bytes:b});}
   }catch(e){toast('Couldn’t open that file')}
 }
 function drawRecent(){
@@ -2445,7 +2507,13 @@ drawFonts();
   document.addEventListener('pointerdown',e=>{if(!e.target.closest('#fontPop,#tfontmenu'))fp.classList.remove('show')},true);
 }
 // ---- about
-{const m=$('#aboutModal'),close=()=>m.classList.remove('show');$('#aboutBtn').addEventListener('click',()=>m.classList.add('show'));$('#aboutClose').onclick=close;m.addEventListener('pointerdown',e=>{if(e.target===m)close()});addEventListener('keydown',e=>{if(e.key==='Escape')close()})}
+{const m=$('#aboutModal'),close=()=>m.classList.remove('show');$('#aboutBtn').addEventListener('click',()=>m.classList.add('show'));$('#aboutClose').onclick=close;m.addEventListener('pointerdown',e=>{if(e.target===m)close()});addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+  // Tauri WebViews do not reliably open target=_blank links without an opener plugin.
+  // Route the two trusted GitHub links through the native Rust command instead.
+  m.querySelectorAll('a[data-external-url]').forEach(a=>a.addEventListener('click',async e=>{e.preventDefault();const url=a.href;try{if(window.__TAURI__?.core?.invoke)await window.__TAURI__.core.invoke('open_external_url',{url});else window.open(url,'_blank','noopener,noreferrer')}catch(err){console.error('Could not open external link:',err);$('#updateStatus').textContent='Could not open link. Copy this URL: '+url}}));
+}
+const PRISM_VERSION='1.2.0',RELEASES_URL='https://github.com/InfinityX5964/Prism-PDF/releases';
+$('#updateCheck').onclick=async()=>{const status=$('#updateStatus'),link=$('#downloadRelease'),btn=$('#updateCheck');btn.disabled=true;status.textContent='Checking GitHub…';link.style.display='none';try{const r=await fetch('https://api.github.com/repos/InfinityX5964/Prism-PDF/releases/latest',{headers:{'Accept':'application/vnd.github+json'}});if(!r.ok)throw new Error('GitHub returned '+r.status);const rel=await r.json(),latest=String(rel.tag_name||'').replace(/^v/i,'');if(!latest)throw new Error('No published release found');const cmp=(a,b)=>{const x=a.split(/[.-]/).map(v=>/^\d+$/.test(v)?+v:v),y=b.split(/[.-]/).map(v=>/^\d+$/.test(v)?+v:v);for(let i=0;i<Math.max(x.length,y.length);i++){const m=x[i]??0,n=y[i]??0;if(m===n)continue;if(typeof m==='number'&&typeof n==='number')return m>n?1:-1;return String(m)>String(n)?1:-1}return 0};if(cmp(latest,PRISM_VERSION)>0){status.textContent='Update available: v'+latest;link.href=rel.html_url||RELEASES_URL;link.textContent='Download v'+latest;link.style.display='inline-flex'}else status.textContent='You’re up to date (v'+PRISM_VERSION+')'}catch(e){status.textContent='Could not check automatically. Open Releases to check manually.';link.href=RELEASES_URL;link.textContent='Open GitHub Releases';link.style.display='inline-flex'}finally{btn.disabled=false}};
 // ---- optional icon pickers (ticked by default)
 {const S=(p,x='')=>'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '+x+'>'+p+'</svg>';
  const ICO={line:S('<path d="M5 18 19 6"/>'),arrow:S('<path d="M5 18 19 6M19 6h-8M19 6v8"/>'),ellipse:S('<ellipse cx="12" cy="12" rx="8.5" ry="6"/>'),rect:S('<rect x="4" y="6" width="16" height="12" rx="1.5"/>'),

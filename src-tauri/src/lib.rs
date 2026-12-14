@@ -25,6 +25,20 @@ fn read_pdf_file(path: String) -> Result<Vec<u8>, String> {
     fs::read(&path).map_err(|e| format!("Failed to read {}: {}", path, e))
 }
 
+/// Return file size without transferring the PDF contents through WebView IPC.
+#[tauri::command]
+fn pdf_file_size(path: String) -> Result<u64, String> {
+    fs::metadata(&path).map(|m| m.len()).map_err(|e| format!("Failed to inspect {}: {}", path, e))
+}
+
+/// Copy the original PDF for large-file Save As; bytes stay on the Rust side.
+#[tauri::command]
+fn copy_pdf_file(source: String, destination: String) -> Result<bool, String> {
+    fs::copy(&source, &destination)
+        .map(|_| true)
+        .map_err(|e| format!("Failed to copy {} to {}: {}", source, destination, e))
+}
+
 /// Write to a temp file next to the target, then atomically replace it.
 /// (std::fs::rename already replaces an existing file on Windows, so the target
 /// is never deleted first - a failed write can no longer lose the original.)
@@ -82,6 +96,29 @@ fn save_pdf_raw(request: tauri::ipc::Request<'_>) -> Result<bool, String> {
     Ok(true)
 }
 
+
+/// Open trusted project links in the user's default browser. The About dialog
+/// uses this command because Tauri's WebView does not automatically handle
+/// target="_blank" links as a desktop browser would.
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    let allowed = trimmed.starts_with("https://github.com/") || trimmed.starts_with("https://api.github.com/");
+    if !allowed || trimmed.contains('\n') || trimmed.contains('\r') {
+        return Err("Only trusted HTTPS GitHub links can be opened from About.".into());
+    }
+    #[cfg(target_os = "windows")]
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "start", "", trimmed])
+        .status();
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open").arg(trimmed).status();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let status = std::process::Command::new("xdg-open").arg(trimmed).status();
+    status.map_err(|e| format!("Could not launch browser: {}", e))?;
+    Ok(())
+}
+
 #[tauri::command]
 fn take_pending_open(state: tauri::State<'_, PendingOpen>) -> Option<String> {
     state.0.lock().ok().and_then(|mut guard| guard.take())
@@ -126,8 +163,11 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             read_pdf_file,
+            pdf_file_size,
+            copy_pdf_file,
             save_pdf_file,
             save_pdf_raw,
+            open_external_url,
             take_pending_open,
             win_minimize,
             win_toggle_maximize,
