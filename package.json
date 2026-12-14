@@ -1,0 +1,17 @@
+{
+  "name": "prism-pdf",
+  "version": "1.2.0",
+  "description": "Prism PDF - PDF viewer with pastel highlights, underlines and a glass UI",
+  "scripts": {
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.0.0",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "3.11.174"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0"
+  }
+}

@@ -1,0 +1,1 @@
+{"main-capability":{"identifier":"main-capability","description":"Default capability for Prism PDF main window","local":true,"windows":["main"],"permissions":["core:default","core:event:default","core:window:default","core:window:allow-minimize","core:window:allow-toggle-maximize","core:window:allow-close","core:window:allow-start-dragging","dialog:default"]}}

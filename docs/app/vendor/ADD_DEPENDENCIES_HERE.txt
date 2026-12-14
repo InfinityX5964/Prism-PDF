@@ -1,0 +1,5 @@
+Add compatible browser builds here:
+- pdf.min.js
+- pdf.worker.min.js (same PDF.js version)
+- pdf-lib.min.js
+See the repository README for details.

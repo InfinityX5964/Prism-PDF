@@ -1,0 +1,17 @@
+[package]
+name = "prism-pdf"
+version = "1.2.0"
+description = "Prism PDF - PDF viewer with pastel highlights, underlines and a glass UI"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri-plugin-dialog = "2"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = "2"
